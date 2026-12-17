@@ -27,6 +27,12 @@ async function startServer() {
     ];
     await Promise.all(models.map((m) => m.syncIndexes()));
     console.log("[QueueLess] Database indexes verified.");
+    if (process.env.SEED_DEMO_ON_START === "true") {
+      // One-time demo seeding for hosts without shell access.
+      // Remove SEED_DEMO_ON_START and SEED_DEMO_* after first boot.
+      const { seedDemoData } = require("./scripts/seedDemo");
+      await seedDemoData();
+    }
   }
 
   // REST + Socket.io share one HTTP server/port (Phase 6).

@@ -9,7 +9,7 @@
  * Passwords come ONLY from environment variables and are hashed by
  * the User model. The script refuses to run if any demo password is
  * missing, so a public deployment can never end up with guessable
- * default credentials. It never runs on server startup and is safe
+ * default credentials. It runs on server startup only when SEED_DEMO_ON_START=true is explicitly set (for hosts without shell access; remove the flag and SEED_DEMO_* passwords after first boot). It is safe
  * to re-run: existing records (matched by email / serviceCode /
  * counterCode) are updated in place, never duplicated.
  *
@@ -38,11 +38,10 @@ const PASSWORD_VARS = [
 function requirePasswords() {
   const missing = PASSWORD_VARS.filter((name) => !process.env[name]);
   if (missing.length) {
-    console.error(
-      `[seed:demo] Missing required environment variable(s): ${missing.join(", ")}. ` +
+    throw new Error(
+      `Missing required environment variable(s): ${missing.join(", ")}. ` +
         "Set strong demo passwords in the environment first — no default passwords are used."
     );
-    process.exit(1);
   }
 }
 
@@ -86,13 +85,13 @@ async function upsertUser({ role, fullName, email, password }) {
   return user;
 }
 
-async function main() {
+/**
+ * Seed the demo dataset on an already-connected Mongoose instance.
+ * Used by the CLI below and, only when SEED_DEMO_ON_START=true is
+ * explicitly set, by server startup (hosts without shell access).
+ */
+async function seedDemoData() {
   requirePasswords();
-  const { connected } = await connectDB();
-  if (!connected) {
-    console.error("[seed:demo] MongoDB is not connected. Set MONGODB_URI first.");
-    process.exit(1);
-  }
   await Promise.all([User, Service, Counter].map((m) => m.syncIndexes()));
 
   const people = PEOPLE();
@@ -153,11 +152,24 @@ async function main() {
     }
   }
 
-  await mongoose.disconnect();
   console.log("[seed:demo] Done. Demo dataset is ready (safe to re-run).");
 }
 
-main().catch((error) => {
-  console.error("[seed:demo] Failed:", error.message);
-  process.exit(1);
-});
+async function main() {
+  const { connected } = await connectDB();
+  if (!connected) {
+    console.error("[seed:demo] MongoDB is not connected. Set MONGODB_URI first.");
+    process.exit(1);
+  }
+  await seedDemoData();
+  await mongoose.disconnect();
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("[seed:demo] Failed:", error.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { seedDemoData };
