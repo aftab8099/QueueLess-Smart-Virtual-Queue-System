@@ -1,0 +1,47 @@
+{
+  "author": "Aftab Alam",
+  "description": "QueueLess \u2013 Smart Virtual Queue Management System (API server)",
+  "keywords": [
+    "queueless",
+    "queue-management",
+    "express",
+    "mongodb"
+  ],
+  "license": "ISC",
+  "main": "src/server.js",
+  "name": "queueless-server",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "seed": "node src/scripts/seedUsers.js",
+    "seed:queue": "node src/scripts/seedQueue.js",
+    "test:queue": "node tests/queue.test.mjs",
+    "test:socket": "node tests/socket.test.mjs",
+    "test:auth": "node tests/auth.test.mjs",
+    "test:admin": "node tests/admin.test.mjs",
+    "test:phase8": "node tests/phase8.test.mjs",
+    "test:security": "node tests/security.test.mjs",
+    "test:lifecycle": "node tests/lifecycle.test.mjs",
+    "test:all": "node tests/auth.test.mjs && node tests/queue.test.mjs && node tests/socket.test.mjs && node tests/admin.test.mjs && node tests/phase8.test.mjs && node tests/security.test.mjs && node tests/lifecycle.test.mjs",
+    "seed:demo": "node src/scripts/seedDemo.js"
+  },
+  "type": "commonjs",
+  "version": "1.0.0",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-validator": "^7.3.2",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.6",
+    "nodemailer": "^10.6.7",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "socket.io-client": "^4.8.4"
+  }
+}
