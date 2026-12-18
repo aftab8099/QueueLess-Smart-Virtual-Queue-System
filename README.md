@@ -9,7 +9,12 @@
 ![Socket.io](https://img.shields.io/badge/Socket.io-Realtime-010101?logo=socketdotio&logoColor=white)
 ![Tests](https://img.shields.io/badge/Automated_Tests-485_passing-brightgreen)
 
-**Live demo:** deployment in progress
+**Live demo:** https://queueless-aftabalam809014-9863.vercel.app
+**API:** https://queueless-api-3mmy.onrender.com/api/health
+**Repository:** https://github.com/aftab8099/QueueLess-Smart-Virtual-Queue-System
+
+> The API runs on Render's free tier, so the first request after a period
+> of inactivity can take about 50 seconds while the service wakes up.
 
 QueueLess is a full-stack web application that replaces physical waiting
 lines with smart virtual queues. Customers join a service queue remotely,
@@ -31,7 +36,9 @@ Verification, Student Support).
 > QR + notifications + analytics, and QA hardening). **485 automated tests
 > pass** (380 backend + 14 frontend unit + 91 route-sweep E2E). Deployment
 > configuration for MongoDB Atlas → Render (API) → Vercel (client) is
-> included in this repository.
+> included in this repository, and the application is deployed live
+> (Phase 10): frontend on Vercel, API on Render, database on MongoDB
+> Atlas, with demo accounts seeded for evaluation.
 
 ## Table of Contents
 
