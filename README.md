@@ -815,7 +815,8 @@ client for the E2E route sweep (`cd client && npm run dev`).
 | QR / notifications / announcements / analytics | `npm run test:phase8` | 71 |
 | Security | `npm run test:security` | 47 |
 | Lifecycle scenarios A–G | `npm run test:lifecycle` | 22 |
-| **All backend** | `npm run test:all` | **380** |
+| Polish (change-password/prefs/queue consistency) | `npm run test:polish` | 47 |
+| **All backend** | `npm run test:all` | **427** |
 | Frontend unit (Vitest + React Testing Library) | `cd client && npm run test:unit` | 14 |
 | Route-sweep E2E (Chrome via CDP) | `cd server && node tests/e2e-phase9.mjs` | 91 |
 | **Total** | | **485 passed, 0 failed** |

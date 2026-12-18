@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellRing, CheckCircle2, Lock, Mail, Moon, Save, ShieldCheck, Sun, UserRound } from "lucide-react";
 import Badge from "../../components/Badge";
 import Button from "../../components/Button";
@@ -7,13 +7,16 @@ import Input from "../../components/Input";
 import { roleLabel, useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { authErrorMessage, authFieldErrors, updateProfileRequest } from "../../services/authService";
-import { validateName } from "../../utils/validation";
+import { changePassword, updateProfile } from "../../services/userService";
+import { normalizeApiError } from "../../services/api";
+import { validateName, validatePassword } from "../../utils/validation";
 
 /**
- * Settings (Phase 3): profile is connected to the real profile API
- * (full name editable; email and role are read-only). Password
- * change and notification preferences are honest placeholders for
- * later phases — nothing pretends to save.
+ * Settings: profile, notification preferences and password change
+ * are wired to the real APIs. A preference toggle only stays
+ * flipped when the backend echoes the saved value back — if the
+ * account-level preference is not supported yet, the toggle
+ * reverts and the page says so instead of pretending to save.
  */
 export default function SettingsPage() {
   const { theme, toggleTheme } = useTheme();
@@ -24,14 +27,123 @@ export default function SettingsPage() {
   const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
   const [preferences, setPreferences] = useState({
-    turnAlerts: true,
-    tokenUpdates: true,
-    weeklySummary: false,
+    emailNotifications: true,
+    positionUpdateNotifications: true,
+    announcementNotifications: true,
   });
+  const [savingPreference, setSavingPreference] = useState("");
+  const [preferenceError, setPreferenceError] = useState("");
+  const [passwords, setPasswords] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
 
+  const loadedUserIdRef = useRef(null);
   useEffect(() => {
-    if (user) setFullName(user.fullName);
+    if (user) {
+      if (loadedUserIdRef.current !== user.id) {
+        loadedUserIdRef.current = user.id;
+        setFullName(user.fullName);
+      }
+      const saved = user.notificationPreferences;
+      if (saved && typeof saved === "object") {
+        setPreferences({
+          emailNotifications: saved.emailNotifications !== false,
+          positionUpdateNotifications: saved.positionUpdateNotifications !== false,
+          announcementNotifications: saved.announcementNotifications !== false,
+        });
+      }
+    }
   }, [user]);
+
+  const togglePreference = async (key) => {
+    if (savingPreference) return;
+    const next = { ...preferences, [key]: !preferences[key] };
+    setPreferences(next);
+    setPreferenceError("");
+    setSavingPreference(key);
+    try {
+      const updatedUser = await updateProfile({ notificationPreferences: next });
+      const saved = updatedUser && updatedUser.notificationPreferences;
+      if (
+        !saved ||
+        saved.emailNotifications !== next.emailNotifications ||
+        saved.positionUpdateNotifications !== next.positionUpdateNotifications ||
+        saved.announcementNotifications !== next.announcementNotifications
+      ) {
+        // Backend accepted the request but did not persist/echo the
+        // preference — do not claim it saved.
+        setPreferences(preferences);
+        setPreferenceError(
+          "Account-level notification preferences are not available on the server yet, so this change was not saved."
+        );
+        return;
+      }
+      updateUser(updatedUser);
+    } catch (error) {
+      setPreferences(preferences);
+      setPreferenceError(
+        normalizeApiError(
+          error,
+          "Could not save this preference. Please try again."
+        ).message
+      );
+    } finally {
+      setSavingPreference("");
+    }
+  };
+
+  const submitPasswordChange = async (event) => {
+    event.preventDefault();
+    if (changingPassword) return;
+    const nextErrors = {};
+    if (!passwords.currentPassword) {
+      nextErrors.currentPassword = "Current password is required.";
+    }
+    nextErrors.newPassword = validatePassword(passwords.newPassword);
+    if (!nextErrors.newPassword && passwords.newPassword === passwords.currentPassword) {
+      nextErrors.newPassword = "New password must be different from your current password.";
+    }
+    if (passwords.confirmPassword !== passwords.newPassword) {
+      nextErrors.confirmPassword = "Passwords do not match.";
+    }
+    Object.keys(nextErrors).forEach((key) => {
+      if (!nextErrors[key]) delete nextErrors[key];
+    });
+    setPasswordErrors(nextErrors);
+    setPasswordError("");
+    setPasswordSuccess("");
+    if (Object.keys(nextErrors).length) return;
+
+    setChangingPassword(true);
+    try {
+      await changePassword({
+        currentPassword: passwords.currentPassword,
+        newPassword: passwords.newPassword,
+      });
+      setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setPasswordSuccess("Password updated successfully. Use your new password next time you log in.");
+    } catch (error) {
+      const normalized = normalizeApiError(
+        error,
+        "Could not change your password. Please try again."
+      );
+      const fieldErrors = authFieldErrors(error);
+      if (Object.keys(fieldErrors).length) setPasswordErrors(fieldErrors);
+      setPasswordError(
+        normalized.status === 404
+          ? "Password change is not available on the server yet — your current password is unchanged."
+          : normalized.message
+      );
+    } finally {
+      setChangingPassword(false);
+    }
+  };
 
   const saveProfile = async (event) => {
     event.preventDefault();
@@ -57,19 +169,19 @@ export default function SettingsPage() {
 
   const preferenceRows = [
     {
-      key: "turnAlerts",
-      title: "Turn alerts",
+      key: "positionUpdateNotifications",
+      title: "Position updates",
       description: "Notify me when my turn is approaching.",
     },
     {
-      key: "tokenUpdates",
-      title: "Token updates",
-      description: "Notify me when a token is confirmed, skipped or completed.",
+      key: "announcementNotifications",
+      title: "Announcements",
+      description: "Receive announcements from the service team.",
     },
     {
-      key: "weeklySummary",
-      title: "Weekly summary",
-      description: "Send a weekly summary of my visits and waiting time.",
+      key: "emailNotifications",
+      title: "Email notifications",
+      description: "Also send queue updates by email when email is enabled.",
     },
   ];
 
@@ -167,8 +279,16 @@ export default function SettingsPage() {
           <Card>
             <CardHeader
               title="Notification preferences"
-              description="Saved on this device for now — account-level preferences arrive with notifications in a later phase."
+              description="Saved to your account. A change only stays on once the server confirms it."
             />
+            {preferenceError && (
+              <div
+                role="alert"
+                className="mx-5 mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 sm:mx-6"
+              >
+                {preferenceError}
+              </div>
+            )}
             <ul className="divide-y divide-slate-100 px-5 pb-4 dark:divide-slate-800/60 sm:px-6">
               {preferenceRows.map((row) => (
                 <li key={row.key} className="flex items-center justify-between gap-4 py-4">
@@ -184,10 +304,9 @@ export default function SettingsPage() {
                     role="switch"
                     aria-checked={preferences[row.key]}
                     aria-label={row.title}
-                    onClick={() =>
-                      setPreferences((current) => ({ ...current, [row.key]: !current[row.key] }))
-                    }
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+                    disabled={Boolean(savingPreference)}
+                    onClick={() => togglePreference(row.key)}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-slate-900 ${
                       preferences[row.key] ? "bg-primary" : "bg-slate-300 dark:bg-slate-700"
                     }`}
                   >
@@ -206,18 +325,77 @@ export default function SettingsPage() {
         <Card className="lg:col-span-2">
           <CardHeader
             title="Change password"
-            description="Password change will be available in a later phase. Your current password stays active until then."
+            description="Enter your current password and choose a new one (at least 8 characters, with a letter and a number)."
           />
-          <div className="grid gap-5 px-5 pb-6 pt-5 sm:px-6 md:grid-cols-3">
-            <Input label="Current password" type="password" icon={Lock} value="" disabled autoComplete="current-password" />
-            <Input label="New password" type="password" icon={Lock} value="" disabled autoComplete="new-password" />
-            <Input label="Confirm new password" type="password" icon={Lock} value="" disabled autoComplete="new-password" />
-            <div className="md:col-span-3">
-              <Button variant="secondary" disabled>
-                Update password (coming in a later phase)
+          <form onSubmit={submitPasswordChange} noValidate className="px-5 pb-6 pt-5 sm:px-6">
+            {passwordSuccess && (
+              <div
+                role="status"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-300"
+              >
+                <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                {passwordSuccess}
+              </div>
+            )}
+            {passwordError && (
+              <div
+                role="alert"
+                className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+              >
+                {passwordError}
+              </div>
+            )}
+            <div className="grid gap-5 md:grid-cols-3">
+              <Input
+                label="Current password"
+                type="password"
+                icon={Lock}
+                value={passwords.currentPassword}
+                onChange={(event) => {
+                  setPasswords((current) => ({ ...current, currentPassword: event.target.value }));
+                  setPasswordErrors((current) => ({ ...current, currentPassword: "" }));
+                  setPasswordSuccess("");
+                }}
+                error={passwordErrors.currentPassword}
+                autoComplete="current-password"
+                disabled={changingPassword}
+              />
+              <Input
+                label="New password"
+                type="password"
+                icon={Lock}
+                value={passwords.newPassword}
+                onChange={(event) => {
+                  setPasswords((current) => ({ ...current, newPassword: event.target.value }));
+                  setPasswordErrors((current) => ({ ...current, newPassword: "" }));
+                  setPasswordSuccess("");
+                }}
+                error={passwordErrors.newPassword}
+                autoComplete="new-password"
+                disabled={changingPassword}
+              />
+              <Input
+                label="Confirm new password"
+                type="password"
+                icon={Lock}
+                value={passwords.confirmPassword}
+                onChange={(event) => {
+                  setPasswords((current) => ({ ...current, confirmPassword: event.target.value }));
+                  setPasswordErrors((current) => ({ ...current, confirmPassword: "" }));
+                  setPasswordSuccess("");
+                }}
+                error={passwordErrors.confirmPassword}
+                autoComplete="new-password"
+                disabled={changingPassword}
+              />
+            </div>
+            <div className="mt-5">
+              <Button type="submit" disabled={changingPassword}>
+                <Lock className="h-4.5 w-4.5" aria-hidden="true" />
+                {changingPassword ? "Updating…" : "Update password"}
               </Button>
             </div>
-          </div>
+          </form>
         </Card>
       </div>
     </div>

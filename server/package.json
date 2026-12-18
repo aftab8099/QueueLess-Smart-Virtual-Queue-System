@@ -22,8 +22,9 @@
     "test:phase8": "node tests/phase8.test.mjs",
     "test:security": "node tests/security.test.mjs",
     "test:lifecycle": "node tests/lifecycle.test.mjs",
-    "test:all": "node tests/auth.test.mjs && node tests/queue.test.mjs && node tests/socket.test.mjs && node tests/admin.test.mjs && node tests/phase8.test.mjs && node tests/security.test.mjs && node tests/lifecycle.test.mjs",
-    "seed:demo": "node src/scripts/seedDemo.js"
+    "test:all": "node tests/auth.test.mjs && node tests/queue.test.mjs && node tests/socket.test.mjs && node tests/admin.test.mjs && node tests/phase8.test.mjs && node tests/security.test.mjs && node tests/lifecycle.test.mjs && node tests/polish.test.mjs",
+    "seed:demo": "node src/scripts/seedDemo.js",
+    "test:polish": "node tests/polish.test.mjs"
   },
   "type": "commonjs",
   "version": "1.0.0",

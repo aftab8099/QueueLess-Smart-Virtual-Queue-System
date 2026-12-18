@@ -1,61 +1,34 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Mail, Send } from "lucide-react";
-import Button from "../components/Button";
-import Input from "../components/Input";
-import { usePreviewNotice } from "../components/PreviewNotice";
-import { validateEmail } from "../utils/validation";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 
 /**
- * Forgot-password UI. Email-based password reset is not part of
- * Phase 3, so submitting shows an honest notice — no email is sent
- * and nothing pretends otherwise.
+ * Forgot-password page — honest notice. Email-based password reset
+ * is not implemented on the backend yet, so this page must not
+ * promise a reset link or collect an email it cannot act on.
  */
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState("");
-  const notice = usePreviewNotice();
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    const emailError = validateEmail(email);
-    setError(emailError);
-    if (emailError) return;
-    notice.show(
-      "Password reset",
-      "Password reset by email is not available yet — it arrives in a later phase, so no email has been sent. If you remember your password, you can log in as usual."
-    );
-  };
-
   return (
     <div>
       <h1 className="text-2xl font-bold tracking-tight text-heading dark:text-white">
         Forgot your password?
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-body dark:text-slate-400">
-        Enter the email linked to your account and we will send you a secure link to
-        reset your password.
-      </p>
 
-      <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
-        <Input
-          label="Email"
-          type="email"
-          icon={Mail}
-          placeholder="you@example.com"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-            setError("");
-          }}
-          error={error}
-        />
-        <Button type="submit" size="lg" className="w-full">
-          <Send className="h-4.5 w-4.5" aria-hidden="true" />
-          Send reset link
-        </Button>
-      </form>
+      <div
+        role="alert"
+        className="mt-6 flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-sm leading-relaxed text-amber-900 ring-1 ring-inset ring-amber-600/25 dark:bg-amber-500/10 dark:text-amber-100"
+      >
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        <div>
+          <p className="font-semibold">Password reset by email is not available yet.</p>
+          <p className="mt-1">
+            We cannot send you a reset link right now, and no email will be
+            sent from this page. If you remember your password, log in as
+            usual — once signed in, you can change it from Settings. If you
+            are locked out, please contact the administrator of your
+            QueueLess service to reset your account.
+          </p>
+        </div>
+      </div>
 
       <p className="mt-6 text-center text-sm text-body dark:text-slate-400">
         <Link
@@ -66,7 +39,6 @@ export default function ForgotPasswordPage() {
           Back to login
         </Link>
       </p>
-      {notice.element}
     </div>
   );
 }

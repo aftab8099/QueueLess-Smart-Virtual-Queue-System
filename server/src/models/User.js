@@ -46,6 +46,23 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    // User-level notification preferences (polish). Defaults on for
+    // existing accounts (missing subdocument reads as all-true via
+    // toSafeJSON / preference checks). Only preferences the backend
+    // actually honours live here:
+    // - emailNotifications: gates queue emails (joined/called/
+    //   completed) when server email is enabled.
+    // - positionUpdateNotifications: gates "you are next / almost
+    //   your turn" in-app notifications.
+    // - announcementNotifications: gates admin announcements.
+    // Critical in-app events (token called/completed/cancelled/
+    // skipped, counter paused/resumed, staff assignment) are always
+    // delivered and intentionally have no toggle.
+    notificationPreferences: {
+      emailNotifications: { type: Boolean, default: true },
+      positionUpdateNotifications: { type: Boolean, default: true },
+      announcementNotifications: { type: Boolean, default: true },
+    },
   },
   { timestamps: true }
 );
@@ -71,6 +88,14 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     role: this.role,
     avatar: this.avatar || "",
     isActive: this.isActive,
+    notificationPreferences: {
+      emailNotifications:
+        this.notificationPreferences?.emailNotifications !== false,
+      positionUpdateNotifications:
+        this.notificationPreferences?.positionUpdateNotifications !== false,
+      announcementNotifications:
+        this.notificationPreferences?.announcementNotifications !== false,
+    },
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

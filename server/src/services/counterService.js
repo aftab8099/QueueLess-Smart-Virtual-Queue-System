@@ -96,7 +96,12 @@ async function presentCounter(counter, viewer) {
         counter.assignedStaff &&
         counter.assignedStaff.toString() === viewer._id.toString()
     ),
-    currentTokenNumber: currentToken ? currentToken.tokenNumber : null,
+    // Only a token actually in "serving" state counts; a stale
+    // currentToken pointer must not read as now-serving.
+    currentTokenNumber:
+      currentToken && currentToken.status === "serving"
+        ? currentToken.tokenNumber
+        : null,
     createdAt: counter.createdAt,
     updatedAt: counter.updatedAt,
   };
@@ -434,6 +439,11 @@ async function getCounterQueue(actor, requestedCounterId) {
       }),
     ]);
 
+  // A stale currentToken pointer (token no longer serving) is not
+  // "currently serving" — present it as an empty counter.
+  const servingTokenLive =
+    servingToken && servingToken.status === "serving" ? servingToken : null;
+
   async function withCustomer(token, position) {
     if (!token) return null;
     const [presented, customer] = await Promise.all([
@@ -468,14 +478,14 @@ async function getCounterQueue(actor, requestedCounterId) {
         }
       : null,
     queueDate,
-    currentlyServing: await withCustomer(servingToken),
+    currentlyServing: await withCustomer(servingTokenLive),
     nextToken: waitingList[0] || null,
     waitingList,
     waitingCount: waitingList.length,
     // Staff overview stats (Phase 7) — this counter, today.
     stats: {
       waitingCount: waitingList.length,
-      servingCount: servingToken ? 1 : 0,
+      servingCount: servingTokenLive ? 1 : 0,
       completedToday,
       skippedToday,
     },

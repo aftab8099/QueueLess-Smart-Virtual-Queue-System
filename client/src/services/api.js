@@ -22,7 +22,13 @@ const api = axios.create({
  * session ended. AuthContext listens for this event, clears the user,
  * toasts and redirects to login. Public endpoints never trigger it.
  */
-const AUTH_EXEMPT = ["/auth/me", "/auth/login", "/auth/register", "/auth/logout"];
+const AUTH_EXEMPT = [
+  "/auth/me",
+  "/auth/login",
+  "/auth/register",
+  "/auth/logout",
+  "/users/change-password",
+];
 api.interceptors.response.use(
   (response) => response,
   (error) => {

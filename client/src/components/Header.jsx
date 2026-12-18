@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Bell, CheckCheck, ChevronDown, ChevronRight, LogOut, Menu, Moon, Search, Settings, Sun } from "lucide-react";
 import Avatar from "./Avatar";
@@ -21,9 +22,10 @@ const iconButton =
  * Dashboard header: page title + breadcrumbs, live search filter,
  * notifications dropdown, theme toggle and profile dropdown.
  */
-export default function Header({ title, breadcrumbs, profile, onLogout, search, onSearch, onOpenMobile }) {
+export default function Header({ title, breadcrumbs, profile, onLogout, search, onSearch, onOpenMobile, searchEnabled = false, mobileOpen = false }) {
   const { theme, toggleTheme } = useTheme();
   const { unreadCount, latest, markRead, markAllRead } = useNotifications();
+  const [markingAll, setMarkingAll] = useState(false);
   const notificationsPath = NOTIFICATIONS_PATH[profile.userRole] || "/dashboard/notifications";
 
   return (
@@ -33,6 +35,7 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
           type="button"
           onClick={onOpenMobile}
           aria-label="Open menu"
+          aria-expanded={mobileOpen}
           className={`${iconButton} lg:hidden`}
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
@@ -60,6 +63,7 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <ConnectionStatus />
+          {searchEnabled && (
           <div className="relative hidden lg:block">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -74,6 +78,7 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
               className="h-10 w-52 rounded-lg border border-line bg-app-bg pl-9 pr-3 text-sm text-heading placeholder:text-slate-400 transition focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 lg:w-64 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-800 dark:focus:ring-indigo-900/40"
             />
           </div>
+          )}
 
           <button
             type="button"
@@ -124,11 +129,22 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
                   {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => markAllRead().catch(() => {})}
+                      disabled={markingAll}
+                      onClick={async () => {
+                        if (markingAll) return;
+                        setMarkingAll(true);
+                        try {
+                          await markAllRead();
+                        } catch {
+                          // Bell state stays as-is; page list shows errors.
+                        } finally {
+                          setMarkingAll(false);
+                        }
+                      }}
                       className="flex items-center gap-1 text-xs font-semibold text-primary transition hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
                     >
                       <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      Mark all read
+                      {markingAll ? "Marking…" : "Mark all read"}
                     </button>
                   )}
                 </div>
@@ -256,8 +272,9 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
         </div>
       </div>
 
-      {/* Mobile search row */}
-      <div className="border-t border-line px-4 py-2.5 dark:border-slate-800 md:hidden">
+      {/* Mobile search row — only where the page filters by it */}
+      {searchEnabled && (
+      <div className="border-t border-line px-4 py-2.5 dark:border-slate-800 lg:hidden">
         <div className="relative">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -273,6 +290,7 @@ export default function Header({ title, breadcrumbs, profile, onLogout, search, 
           />
         </div>
       </div>
+      )}
     </header>
   );
 }

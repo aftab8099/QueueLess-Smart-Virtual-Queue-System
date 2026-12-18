@@ -3,7 +3,8 @@ import { CalendarDays, Clock3, Download, MapPin, QrCode, Ticket, Users, XCircle 
 import Button from "./Button";
 import Card from "./Card";
 import Modal from "./Modal";
-import QueueProgress, { TokenStatusBadge } from "./QueueProgress";
+import QueueProgress, { TokenStatusBadge, nowServingLabel } from "./QueueProgress";
+import { formatEstimatedWait } from "../utils/formatWait";
 import { useToast } from "../context/ToastContext";
 import { normalizeApiError } from "../services/api";
 import { cancelToken } from "../services/queueService";
@@ -16,7 +17,7 @@ function Detail({ icon: Icon, label, value }) {
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
       </p>
-      <p className="mt-1 truncate text-sm font-semibold text-heading dark:text-white">
+      <p className="mt-1 break-words text-sm font-semibold text-heading dark:text-white">
         {value}
       </p>
     </div>
@@ -54,9 +55,31 @@ export default function ActiveTokenCard({ token, onChanged }) {
     }
   };
 
+  const isServing = token.status === "serving";
+  const isTerminal = ["completed", "cancelled", "skipped"].includes(token.status);
+  // A counter is only real once the token has been called to it.
+  // A waiting token must never show a counter it does not hold yet.
+  const counterLabel = isServing
+    ? token.counter
+      ? token.counter.name
+      : "Being assigned"
+    : isTerminal
+      ? token.counter
+        ? token.counter.name
+        : "—"
+      : "Assigned when called";
+  const headerClass =
+    token.status === "completed"
+      ? "bg-gradient-to-r from-green-600 to-success"
+      : token.status === "cancelled" || token.status === "skipped"
+        ? "bg-gradient-to-r from-slate-500 to-slate-400"
+        : "bg-gradient-to-r from-primary to-secondary";
+
   return (
-    <Card className="overflow-hidden">
-      <div className="bg-gradient-to-r from-primary to-secondary px-5 py-4 sm:px-6">
+    <Card
+      className={`overflow-hidden ${isServing ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-slate-950" : ""}`}
+    >
+      <div className={`${headerClass} px-5 py-4 sm:px-6`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-100">
             <Ticket className="h-4 w-4" aria-hidden="true" />
@@ -65,7 +88,7 @@ export default function ActiveTokenCard({ token, onChanged }) {
           <TokenStatusBadge status={token.status} className="bg-white/95" />
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-          <p className="text-5xl font-extrabold tracking-tight text-white">
+          <p className="min-w-0 break-all text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
             {token.tokenNumber}
           </p>
           <p className="pb-1 text-right text-sm font-medium text-indigo-100">
@@ -79,6 +102,15 @@ export default function ActiveTokenCard({ token, onChanged }) {
 
       <div className="space-y-5 px-5 py-5 sm:px-6">
         <QueueProgress token={token} />
+
+        {isServing && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-indigo-50 px-4 py-3 text-center text-sm font-bold text-primary ring-1 ring-inset ring-primary/30 dark:bg-indigo-500/10 dark:text-indigo-200"
+          >
+            Your turn{token.counter ? ` — please proceed to ${token.counter.name}` : " — please proceed to the counter"}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Detail
@@ -95,42 +127,44 @@ export default function ActiveTokenCard({ token, onChanged }) {
           <Detail
             icon={Users}
             label="People ahead"
-            value={token.peopleAhead === null ? "—" : String(token.peopleAhead)}
+            value={
+              token.peopleAhead === null || token.peopleAhead === undefined
+                ? "—"
+                : String(token.peopleAhead)
+            }
           />
           <Detail
             icon={Clock3}
             label="Estimated wait"
             value={
-              token.status === "serving"
+              isServing
                 ? "Now"
-                : `${token.estimatedWaitingTime} min (estimate)`
+                : isTerminal
+                  ? "—"
+                  : `${formatEstimatedWait(token.estimatedWaitingTime)} (estimate)`
             }
           />
           <Detail
             icon={MapPin}
             label="Counter"
-            value={token.counter ? token.counter.name : "Assigned when called"}
+            value={counterLabel}
           />
           <Detail icon={CalendarDays} label="Queue date" value={token.queueDate} />
           <Detail icon={Clock3} label="Joined at" value={formatDateTime(token.joinedAt)} />
           <Detail
             icon={Ticket}
             label="Now serving"
-            value={
-              token.nowServing && token.nowServing.length
-                ? token.nowServing.join(", ")
-                : "—"
-            }
+value={nowServingLabel(token.nowServing)}
           />
           <Detail icon={Ticket} label="Token prefix" value={token.tokenPrefix} />
         </div>
 
-        {token.qr && token.qr.imageDataUrl && (
+        {!isTerminal && token.qr && token.qr.imageDataUrl && (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-line bg-app-bg px-5 py-5 dark:border-slate-800 dark:bg-slate-800/40 sm:flex-row sm:items-center">
             <img
               src={token.qr.imageDataUrl}
               alt={`QR code for token ${token.tokenNumber}`}
-              className="h-36 w-36 shrink-0 rounded-xl bg-white p-1.5 ring-1 ring-line dark:ring-slate-700"
+              className="h-auto w-36 max-w-full shrink-0 rounded-xl bg-white p-1.5 ring-1 ring-line dark:ring-slate-700"
               width={144}
               height={144}
             />

@@ -28,10 +28,11 @@ cd client && npm run dev        # http://localhost:5173 (E2E only)
 | Phase 8 (QR/notifications) | `npm run test:phase8` | 71 | ✅ 71 passed |
 | **Security (new)** | `npm run test:security` | 47 | ✅ 47 passed |
 | **Lifecycle A–G (new)** | `npm run test:lifecycle` | 22 | ✅ 22 passed |
-| All backend | `npm run test:all` | **380** | ✅ 380 passed |
+| **Polish (change-password/prefs/queue consistency)** | `npm run test:polish` | 47 | ✅ 47 passed |
+| All backend | `npm run test:all` | **427** | ✅ 427 passed |
 | Frontend unit (Vitest + RTL) | `cd client && npm run test:unit` | 14 | ✅ 14 passed |
 | Route sweep E2E (CDP) | `cd server && node tests/e2e-phase9.mjs` | 91 | ✅ 91 passed |
-| **Total** | | **485** | **485 passed, 0 failed** |
+| **Total** | | **532** | **532 passed, 0 failed** |
 
 Earlier phase E2E scripts (`e2e-phase6/7/8.mjs`) remain in
 `server/tests/` for regression reference.

@@ -9,6 +9,7 @@ import ErrorDisplay from "../../components/ErrorDisplay";
 import { CardSkeleton } from "../../components/Skeleton";
 import { normalizeApiError } from "../../services/api";
 import { fetchMyActiveTokens } from "../../services/queueService";
+import useQueueRealtime from "../../hooks/useQueueRealtime";
 
 /**
  * My Tokens (Phase 5): every active token the signed-in user holds
@@ -20,17 +21,21 @@ export default function TokensPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const data = await fetchMyActiveTokens();
       setActiveTokens(data.activeTokens || []);
     } catch (err) {
-      setError(
-        normalizeApiError(err, "Could not load your tokens. Please try again.")
-          .message
-      );
+      if (!silent) {
+        setError(
+          normalizeApiError(err, "Could not load your tokens. Please try again.")
+            .message
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -39,6 +44,31 @@ export default function TokensPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Same live updates as Overview/My Token so positions and waits
+  // here never diverge from the other pages. REST stays authoritative.
+  const refreshLive = useCallback(() => load(true), [load]);
+  const { isLive } = useQueueRealtime(
+    {
+      "queue:joined": refreshLive,
+      "queue:position_updated": refreshLive,
+      "queue:wait_time_updated": refreshLive,
+      "queue:token_called": refreshLive,
+      "queue:token_completed": refreshLive,
+      "queue:token_cancelled": refreshLive,
+      "queue:token_skipped": refreshLive,
+      "queue:status_updated": refreshLive,
+    },
+    { onReconnect: refreshLive }
+  );
+
+  useEffect(() => {
+    if (isLive) return undefined;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) load(true);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [isLive, load]);
 
   const visible = useMemo(() => {
     const query = (search || "").trim().toLowerCase();
@@ -72,7 +102,7 @@ export default function TokensPage() {
       </div>
 
       {error && (
-        <ErrorDisplay title="Tokens unavailable" message={error} onRetry={load} />
+        <ErrorDisplay title="Tokens unavailable" message={error} onRetry={() => load()} />
       )}
 
       {loading ? (
@@ -80,7 +110,7 @@ export default function TokensPage() {
       ) : visible.length > 0 ? (
         <div className="space-y-4">
           {visible.map((token) => (
-            <ActiveTokenCard key={token.id} token={token} onChanged={load} />
+            <ActiveTokenCard key={token.id} token={token} onChanged={() => load(true)} />
           ))}
         </div>
       ) : (

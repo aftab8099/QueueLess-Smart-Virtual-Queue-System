@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronLeft, ChevronRight, LogOut, X } from "lucide-react";
 import Logo from "./Logo";
@@ -17,6 +18,18 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
 }) {
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKey = (event) => {
+      if (event.key === "Escape") onCloseMobile();
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [mobileOpen, onCloseMobile]);
   const content = (isMobile) => (
     <div className="flex h-full flex-col">
       <div

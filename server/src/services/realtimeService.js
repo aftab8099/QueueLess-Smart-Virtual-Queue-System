@@ -2,7 +2,11 @@ const Token = require("../models/Token");
 const Counter = require("../models/Counter");
 const Service = require("../models/Service");
 const { EVENTS, rooms } = require("../socket/socketEvents");
-const { presentToken, getQueueStatus } = require("./queueService");
+const {
+  presentToken,
+  getQueueStatus,
+  effectiveAverageServiceTime,
+} = require("./queueService");
 const { estimateWaitingTime } = require("./waitingTimeService");
 const { getAdminStats } = require("./adminStatsService");
 
@@ -40,13 +44,25 @@ function roomSize(room) {
 async function captureWaitingSnapshot(serviceId, queueDate) {
   if (!io) return null;
   try {
-    const [service, waiting, servingCount] = await Promise.all([
-      Service.findById(serviceId).select("averageServiceTime"),
-      Token.find({ service: serviceId, queueDate, status: "waiting" })
-        .sort({ sequenceNumber: 1 })
-        .select("user"),
-      Token.countDocuments({ service: serviceId, queueDate, status: "serving" }),
-    ]);
+    const [service, waiting, servingCount, activeCounters] =
+      await Promise.all([
+        Service.findById(serviceId).select("averageServiceTime"),
+        Token.find({ service: serviceId, queueDate, status: "waiting" })
+          .sort({ sequenceNumber: 1 })
+          .select("user"),
+        Token.countDocuments({
+          service: serviceId,
+          queueDate,
+          status: "serving",
+        }),
+        Counter.countDocuments({ service: serviceId, status: "active" }),
+      ]);
+    // Same estimate basis as REST presentToken (effective average,
+    // null when no counter can call) so diffing never disagrees
+    // with the payload numbers.
+    const effective = service
+      ? await effectiveAverageServiceTime(service)
+      : null;
     const snapshot = new Map();
     waiting.forEach((token, index) => {
       const peopleAhead = index + servingCount;
@@ -54,10 +70,10 @@ async function captureWaitingSnapshot(serviceId, queueDate) {
         userId: token.user.toString(),
         position: index + 1,
         peopleAhead,
-        estimatedWaitingTime: estimateWaitingTime(
-          peopleAhead,
-          service ? service.averageServiceTime : 0
-        ),
+        estimatedWaitingTime:
+          activeCounters > 0 && effective
+            ? estimateWaitingTime(peopleAhead, effective.minutes)
+            : null,
       });
     });
     return snapshot;
@@ -153,18 +169,21 @@ async function emitQueueChange({ action, token, counterId, previousSnapshot }) {
       const service = await Service.findById(serviceId).select(
         "averageServiceTime"
       );
-      const [waiting, servingCount] = await Promise.all([
-        Token.find({
-          service: serviceId,
-          queueDate: token.queueDate,
-          status: "waiting",
-        }).sort({ sequenceNumber: 1 }),
-        Token.countDocuments({
-          service: serviceId,
-          queueDate: token.queueDate,
-          status: "serving",
-        }),
-      ]);
+      const [waiting, servingCount, activeCounters, effective] =
+        await Promise.all([
+          Token.find({
+            service: serviceId,
+            queueDate: token.queueDate,
+            status: "waiting",
+          }).sort({ sequenceNumber: 1 }),
+          Token.countDocuments({
+            service: serviceId,
+            queueDate: token.queueDate,
+            status: "serving",
+          }),
+          Counter.countDocuments({ service: serviceId, status: "active" }),
+          service ? effectiveAverageServiceTime(service) : null,
+        ]);
       for (const [index, waitingToken] of waiting.entries()) {
         const before = previousSnapshot.get(waitingToken._id.toString());
         if (!before) continue;
@@ -172,10 +191,10 @@ async function emitQueueChange({ action, token, counterId, previousSnapshot }) {
         const now = {
           position: index + 1,
           peopleAhead,
-          estimatedWaitingTime: estimateWaitingTime(
-            peopleAhead,
-            service ? service.averageServiceTime : 0
-          ),
+          estimatedWaitingTime:
+            activeCounters > 0 && effective
+              ? estimateWaitingTime(peopleAhead, effective.minutes)
+              : null,
         };
         const positionChanged = before.position !== now.position;
         const waitChanged =

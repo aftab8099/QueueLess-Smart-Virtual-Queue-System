@@ -17,6 +17,7 @@ import Card from "./Card";
 import EmptyState from "./EmptyState";
 import ErrorDisplay from "./ErrorDisplay";
 import { PageHeader, Pagination } from "./FormControls";
+import Modal from "./Modal";
 import { CardSkeleton } from "./Skeleton";
 import { useNotifications } from "../context/NotificationContext";
 import { useToast } from "../context/ToastContext";
@@ -56,6 +57,9 @@ export default function NotificationList() {
   const [filter, setFilter] = useState("all"); // all | unread
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState(null);
+  const [markingAll, setMarkingAll] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null);
 
   const load = useCallback(
     async (silent = false) => {
@@ -66,7 +70,14 @@ export default function NotificationList() {
           limit: 10,
           unreadOnly: filter === "unread",
         });
-        setNotifications(data.notifications || []);
+        const seen = new Set();
+        setNotifications(
+          (data.notifications || []).filter((n) => {
+            if (!n || seen.has(n.id)) return false;
+            seen.add(n.id);
+            return true;
+          })
+        );
         setPagination(data.pagination);
         setError("");
       } catch (err) {
@@ -90,7 +101,8 @@ export default function NotificationList() {
   );
 
   const handleMarkRead = async (notification) => {
-    if (notification.isRead) return;
+    if (notification.isRead || busyId) return;
+    setBusyId(notification.id);
     try {
       await markRead(notification.id);
       setNotifications((current) =>
@@ -98,27 +110,39 @@ export default function NotificationList() {
       );
     } catch (err) {
       toastError(normalizeApiError(err, "Could not mark as read.").message);
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleMarkAll = async () => {
+    if (markingAll) return;
+    setMarkingAll(true);
     try {
       await markAllRead();
       toastSuccess("All notifications marked as read.");
       await load(true);
     } catch (err) {
       toastError(normalizeApiError(err, "Could not mark all as read.").message);
+    } finally {
+      setMarkingAll(false);
     }
   };
 
-  const handleDelete = async (notification) => {
+  const handleDelete = async () => {
+    const notification = pendingDelete;
+    if (!notification || busyId) return;
+    setBusyId(notification.id);
     try {
       await remove(notification.id);
+      setPendingDelete(null);
       toastSuccess("Notification deleted.");
       await load(true);
       refresh();
     } catch (err) {
       toastError(normalizeApiError(err, "Could not delete notification.").message);
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -132,9 +156,9 @@ export default function NotificationList() {
             : "Queue updates and announcements, saved for you."
         }
         action={
-          <Button variant="secondary" onClick={handleMarkAll} disabled={unreadCount === 0}>
+          <Button variant="secondary" onClick={handleMarkAll} disabled={unreadCount === 0 || markingAll}>
             <CheckCheck className="h-4 w-4" aria-hidden="true" />
-            Mark all as read
+            {markingAll ? "Marking…" : "Mark all as read"}
           </Button>
         }
       />
@@ -200,6 +224,7 @@ export default function NotificationList() {
               </span>
               <button
                 type="button"
+                disabled={busyId === notification.id}
                 onClick={() => handleMarkRead(notification)}
                 className="min-w-0 flex-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
                 aria-label={
@@ -231,7 +256,8 @@ export default function NotificationList() {
               </button>
               <button
                 type="button"
-                onClick={() => handleDelete(notification)}
+                disabled={busyId === notification.id}
+                onClick={() => setPendingDelete(notification)}
                 aria-label={`Delete notification: ${notification.title}`}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:hover:bg-red-500/10"
               >
@@ -245,6 +271,31 @@ export default function NotificationList() {
       {pagination && pagination.totalPages > 1 && (
         <Pagination pagination={pagination} onPageChange={setPage} />
       )}
+
+      <Modal
+        open={Boolean(pendingDelete)}
+        onClose={() => !busyId && setPendingDelete(null)}
+        title="Delete this notification?"
+        description={
+          pendingDelete
+            ? `"${pendingDelete.title}" will be removed from your notification history.`
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setPendingDelete(null)}
+              disabled={Boolean(busyId)}
+            >
+              Keep it
+            </Button>
+            <Button variant="danger" onClick={handleDelete} disabled={Boolean(busyId)}>
+              {busyId ? "Deleting…" : "Yes, delete"}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

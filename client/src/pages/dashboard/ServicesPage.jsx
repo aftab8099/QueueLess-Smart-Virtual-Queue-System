@@ -13,6 +13,7 @@ import { normalizeApiError } from "../../services/api";
 import { fetchMyActiveTokens, joinQueue } from "../../services/queueService";
 import { fetchServices } from "../../services/serviceService";
 import useQueueRealtime from "../../hooks/useQueueRealtime";
+import { formatEstimatedWait } from "../../utils/formatWait";
 
 /**
  * Service selection (Phase 5): real services + live queue summary
@@ -92,6 +93,8 @@ export default function ServicesPage() {
                     activeCounters: (queue.counters || []).filter(
                       (counter) => counter.status === "active"
                     ).length,
+                    pausedCounters: queue.pausedCounters,
+                    estimateBasis: queue.estimateBasis,
                     estimatedWaitForNewJoiner:
                       queue.estimatedWaitingTimeForNewToken,
                   },
@@ -268,7 +271,7 @@ export default function ServicesPage() {
                       Waiting
                     </dt>
                     <dd className="mt-1 text-sm font-bold text-heading dark:text-white">
-                      {queue.waitingCount ?? 0}
+                      {queue.waitingCount ?? "—"}
                     </dd>
                   </div>
                   <div className="rounded-xl bg-app-bg px-2 py-3 dark:bg-slate-800/60">
@@ -277,7 +280,7 @@ export default function ServicesPage() {
                       Est. wait
                     </dt>
                     <dd className="mt-1 text-sm font-bold text-heading dark:text-white">
-                      {queue.estimatedWaitForNewJoiner ?? 0} min
+                      {formatEstimatedWait(queue.estimatedWaitForNewJoiner)}
                     </dd>
                   </div>
                 </dl>
@@ -290,7 +293,7 @@ export default function ServicesPage() {
                       : "—"}
                   </span>
                   {" · "}
-                  {queue.activeCounters ?? 0} active{" "}
+                  {queue.activeCounters ?? "—"} active{" "}
                   {(queue.activeCounters ?? 0) === 1 ? "counter" : "counters"}
                   {(queue.pausedCounters ?? 0) > 0 &&
                     ` · ${queue.pausedCounters} paused`}

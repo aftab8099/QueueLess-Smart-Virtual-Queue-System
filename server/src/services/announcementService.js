@@ -48,7 +48,22 @@ async function resolveRecipients(announcement) {
 }
 
 async function deliver(announcement) {
-  const recipients = await resolveRecipients(announcement);
+  const recipientIds = await resolveRecipients(announcement);
+  // Honour announcementNotifications (default on): opted-out users
+  // get no notification and do not consume the dedupe key, so a
+  // later reactivation after opting back in can still deliver.
+  const optedOut = new Set(
+    (
+      await User.find({ _id: { $in: recipientIds } }).select(
+        "notificationPreferences"
+      )
+    )
+      .filter(
+        (u) => u.notificationPreferences?.announcementNotifications === false
+      )
+      .map((u) => u._id.toString())
+  );
+  const recipients = recipientIds.filter((id) => !optedOut.has(id));
   let delivered = 0;
   for (const userId of recipients) {
     const { created } = await notifications.createNotification({

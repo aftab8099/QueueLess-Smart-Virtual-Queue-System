@@ -140,7 +140,11 @@ async function notifyTokenEvent(action, token) {
       dedupeKey: `token:${token._id}:${action}`,
     });
     if (created && copy.email) {
-      const owner = await User.findById(token.user).select("fullName email");
+      const owner = await User.findById(token.user).select(
+        "fullName email notificationPreferences"
+      );
+      // Honour the user's email preference (default on).
+      if (owner?.notificationPreferences?.emailNotifications === false) return;
       // Fire-and-forget: email failure never affects the queue.
       sendQueueEmail({
         event: copy.email,
@@ -168,9 +172,29 @@ async function notifyPositionMilestones(serviceId, queueDate) {
         .limit(3),
       Token.countDocuments({ service: serviceId, queueDate, status: "serving" }),
     ]);
+    const candidates = waiting.filter(
+      (token, index) => index + servingCount <= 1
+    );
+    const owners = candidates.length
+      ? await User.find({ _id: { $in: candidates.map((t) => t.user) } }).select(
+          "notificationPreferences"
+        )
+      : [];
+    const optedOut = new Set(
+      owners
+        .filter(
+          (u) =>
+            u.notificationPreferences?.positionUpdateNotifications === false
+        )
+        .map((u) => u._id.toString())
+    );
     for (const [index, token] of waiting.entries()) {
       const peopleAhead = index + servingCount;
       if (peopleAhead > 1) continue;
+      // Honour the position-updates preference (default on). No
+      // notification is created, so re-enabling later can still
+      // deliver a future milestone (dedupe key not consumed).
+      if (optedOut.has(token.user.toString())) continue;
       await createNotification({
         user: token.user,
         title:
@@ -300,7 +324,9 @@ async function markAllRead(user) {
     { user: user._id, isRead: false },
     { $set: { isRead: true } }
   );
-  return { unreadCount: 0 };
+  // Report the real remaining count (a notification may have
+  // arrived concurrently) instead of assuming zero.
+  return { unreadCount: await unreadCountFor(user._id) };
 }
 
 async function deleteNotification(user, notificationId) {

@@ -76,6 +76,18 @@ const PAGE_TITLES = {
 };
 
 /**
+ * Routes whose page actually consumes the header search via outlet
+ * context. Everywhere else the search box is hidden rather than
+ * shown inert (admin pages have their own search inputs).
+ */
+const SEARCH_PATHS = new Set([
+  "/dashboard/services",
+  "/dashboard/tokens",
+  "/dashboard/history",
+  "/staff",
+]);
+
+/**
  * Shared dashboard shell for user / admin / staff (Phase 3).
  * Identity shown in the shell is the real signed-in user from
  * AuthContext. User pages are connected to the real queue backend
@@ -138,7 +150,9 @@ export default function DashboardLayout({ variant = "user" }) {
           onLogout={handleLogout}
           search={search}
           onSearch={setSearch}
+          searchEnabled={SEARCH_PATHS.has(location.pathname)}
           onOpenMobile={() => setMobileOpen(true)}
+          mobileOpen={mobileOpen}
         />
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <Outlet context={{ search }} />

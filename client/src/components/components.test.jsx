@@ -110,10 +110,25 @@ describe("QueueProgress", () => {
     expect(screen.getByText("You are next")).toBeInTheDocument();
   });
 
+  it("never shows a 0-minute estimate for a waiting token", () => {
+    render(
+      <QueueProgress
+        token={{ ...base, peopleAhead: 0, estimatedWaitingTime: 0 }}
+      />
+    );
+    expect(screen.getByText(/Estimated wait: <1 minute/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 minutes/)).not.toBeInTheDocument();
+  });
+
+  it("hides the bar when backend progress is unknown (null)", () => {
+    render(<QueueProgress token={{ ...base, progressPercent: null }} />);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
   it("clamps progress percent to 100", () => {
     render(<QueueProgress token={{ ...base, status: "serving", progressPercent: 140 }} />);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("Please proceed to your counter")).toBeInTheDocument();
+    expect(screen.getByText(/please proceed to your counter/i)).toBeInTheDocument();
   });
 });
 

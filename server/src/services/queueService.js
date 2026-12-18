@@ -34,27 +34,23 @@ async function getServiceOr404(serviceId) {
  * serving/completed = 100. Waiting: share of the people who were
  * ahead at join time that have since left the queue, capped at 99
  * (100 is reserved for being served). A token that joined an empty
- * queue sits at 90 until called. Cancelled/skipped report the
- * progress reached when they left, or null for legacy tokens that
- * predate initialPeopleAhead tracking.
+ * queue sits at 90 until called. A cancelled/skipped token that had
+ * already been called reached 100; one that left while waiting, and
+ * legacy tokens predating initialPeopleAhead tracking, report null
+ * (unknown) rather than a fabricated percentage.
  */
 function computeProgressPercent(token, peopleAhead) {
   if (token.status === "serving" || token.status === "completed") return 100;
+  if (token.status !== "waiting") {
+    return token.calledAt ? 100 : null;
+  }
   const initial = token.initialPeopleAhead;
-  if (initial === null || initial === undefined) {
-    return token.status === "waiting" ? 0 : null;
+  if (initial === null || initial === undefined) return null;
+  if (initial > 0) {
+    const pct = Math.round(((initial - peopleAhead) / initial) * 100);
+    return Math.min(99, Math.max(0, pct));
   }
-  if (token.status === "waiting") {
-    if (initial > 0) {
-      const pct = Math.round(((initial - peopleAhead) / initial) * 100);
-      return Math.min(99, Math.max(0, pct));
-    }
-    return peopleAhead === 0 ? 90 : 0;
-  }
-  // cancelled / skipped: peopleAhead snapshot was stored in position
-  // refresh; approximate from stored estimated wait is unreliable, so
-  // report progress only when initial was 0 (was next in line).
-  return initial === 0 ? 90 : null;
+  return peopleAhead === 0 ? 90 : 0;
 }
 
 /**
@@ -127,29 +123,41 @@ async function liveQueueNumbers(token, service) {
     return { position: 0, peopleAhead: 0, estimatedWaitingTime: 0 };
   }
   if (token.status !== "waiting") {
-    return { position: null, peopleAhead: null, estimatedWaitingTime: 0 };
+    // Terminal tokens are not waiting: position/peopleAhead/estimate
+    // are all null, never a misleading 0.
+    return { position: null, peopleAhead: null, estimatedWaitingTime: null };
   }
-  const [waitingAhead, servingCount, effective] = await Promise.all([
-    Token.countDocuments({
-      service: token.service,
-      queueDate: token.queueDate,
-      status: "waiting",
-      sequenceNumber: { $lt: token.sequenceNumber },
-    }),
-    Token.countDocuments({
-      service: token.service,
-      queueDate: token.queueDate,
-      status: "serving",
-    }),
-    effectiveAverageServiceTime(service),
-  ]);
+  const [waitingAhead, servingCount, activeCounters, effective] =
+    await Promise.all([
+      Token.countDocuments({
+        service: token.service,
+        queueDate: token.queueDate,
+        status: "waiting",
+        sequenceNumber: { $lt: token.sequenceNumber },
+      }),
+      Token.countDocuments({
+        service: token.service,
+        queueDate: token.queueDate,
+        status: "serving",
+      }),
+      Counter.countDocuments({ service: token.service, status: "active" }),
+      service
+        ? effectiveAverageServiceTime(service)
+        : Promise.resolve(null),
+    ]);
   const peopleAhead = waitingAhead + servingCount;
+  // With no active counter (all paused/inactive/none) nobody can be
+  // called, so a numeric estimate would be fiction: report null.
+  // Position and peopleAhead stay exact either way.
+  const canEstimate = activeCounters > 0 && effective;
   return {
     position: waitingAhead + 1,
     peopleAhead,
-    estimatedWaitingTime: estimateWaitingTime(peopleAhead, effective.minutes),
-    estimateBasis: effective.basis,
-    effectiveAverageServiceTime: effective.minutes,
+    estimatedWaitingTime: canEstimate
+      ? estimateWaitingTime(peopleAhead, effective.minutes)
+      : null,
+    estimateBasis: effective ? effective.basis : "configured average",
+    effectiveAverageServiceTime: effective ? effective.minutes : null,
   };
 }
 
@@ -165,12 +173,15 @@ async function presentToken(token, serviceDoc, options = {}) {
     (token.service && token.service.name
       ? token.service
       : await Service.findById(token.service));
+  // Counter assignment is shown only while the token is actually
+  // being served. Waiting/terminal tokens report counter: null so a
+  // stale or historical counter can never read as "go to counter X".
   const counter =
-    token.counter && token.counter.counterCode
-      ? token.counter
-      : token.counter
-        ? await Counter.findById(token.counter)
-        : null;
+    token.status !== "serving" || !token.counter
+      ? null
+      : token.counter.counterCode
+        ? token.counter
+        : await Counter.findById(token.counter);
   const numbers = await liveQueueNumbers(token, service);
   const servingTokens = await Token.find({
     service: token.service,
@@ -236,11 +247,12 @@ async function presentToken(token, serviceDoc, options = {}) {
 async function refreshStoredPositions(serviceId, queueDate) {
   const service = await Service.findById(serviceId);
   if (!service) return;
-  const [waiting, servingCount] = await Promise.all([
+  const [waiting, servingCount, activeCounters] = await Promise.all([
     Token.find({ service: serviceId, queueDate, status: "waiting" }).sort({
       sequenceNumber: 1,
     }),
     Token.countDocuments({ service: serviceId, queueDate, status: "serving" }),
+    Counter.countDocuments({ service: serviceId, status: "active" }),
   ]);
   if (!waiting.length) return;
   const effective = await effectiveAverageServiceTime(service);
@@ -250,10 +262,11 @@ async function refreshStoredPositions(serviceId, queueDate) {
       update: {
         $set: {
           position: index + 1,
-          estimatedWaitingTime: estimateWaitingTime(
-            index + servingCount,
-            effective.minutes
-          ),
+          // Null (not 0) when no counter can call anyone.
+          estimatedWaitingTime:
+            activeCounters > 0
+              ? estimateWaitingTime(index + servingCount, effective.minutes)
+              : null,
         },
       },
     },
@@ -283,7 +296,19 @@ async function getQueueStatus(serviceId) {
     servingTokens.map((t) => [String(t.counter), t.tokenNumber])
   );
   const peopleAheadForNewJoiner = waitingCount + servingTokens.length;
-  const effective = await effectiveAverageServiceTime(service);
+  const [effective, joining] = await Promise.all([
+    effectiveAverageServiceTime(service),
+    require("./settingsService").getJoiningState(),
+  ]);
+  // isOpen means "a new token can actually join right now": service
+  // active, an active counter exists, and joining is not paused by
+  // maintenance / the joining switch (joinQueue enforces all three).
+  const isOpen = Boolean(
+    service.isActive &&
+      counters.some((c) => c.status === "active") &&
+      joining.queueJoiningEnabled &&
+      !joining.maintenanceMode
+  );
 
   return {
     service: {
@@ -295,14 +320,18 @@ async function getQueueStatus(serviceId) {
       isActive: service.isActive,
     },
     queueDate,
-    isOpen:
-      service.isActive && counters.some((c) => c.status === "active"),
+    isOpen,
+    joiningEnabled: joining.queueJoiningEnabled,
+    maintenanceMode: joining.maintenanceMode,
     nowServing: servingTokens.map((t) => ({
       tokenNumber: t.tokenNumber,
       counterId: t.counter ? t.counter.toString() : null,
     })),
     waitingCount,
     nextToken: nextToken ? nextToken.tokenNumber : null,
+    // Hypothetical wait for a new joiner. When isOpen is false the
+    // queue cannot be joined right now — clients must show the
+    // closed state, not this figure (established API contract).
     estimatedWaitingTimeForNewToken: estimateWaitingTime(
       peopleAheadForNewJoiner,
       effective.minutes
@@ -340,9 +369,10 @@ async function serviceQueueSummaries(serviceDocs) {
       .select("service status tokenNumber"),
   ]);
   const summaries = new Map();
-  const effectives = await Promise.all(
-    serviceDocs.map((s) => effectiveAverageServiceTime(s))
-  );
+  const [effectives, joining] = await Promise.all([
+    Promise.all(serviceDocs.map((s) => effectiveAverageServiceTime(s))),
+    require("./settingsService").getJoiningState(),
+  ]);
   serviceDocs.forEach((service, serviceIndex) => {
     const id = service._id.toString();
     const serviceCounters = counters.filter(
@@ -356,8 +386,16 @@ async function serviceQueueSummaries(serviceDocs) {
       (t) => t.status === "waiting"
     ).length;
     const serving = serviceTokens.filter((t) => t.status === "serving");
+    const isOpen = Boolean(
+      service.isActive &&
+        activeCounters > 0 &&
+        joining.queueJoiningEnabled &&
+        !joining.maintenanceMode
+    );
     summaries.set(id, {
-      isOpen: Boolean(service.isActive) && activeCounters > 0,
+      isOpen,
+      joiningEnabled: joining.queueJoiningEnabled,
+      maintenanceMode: joining.maintenanceMode,
       activeCounters,
       pausedCounters: serviceCounters.filter((c) => c.status === "paused")
         .length,
@@ -365,6 +403,7 @@ async function serviceQueueSummaries(serviceDocs) {
       waitingCount,
       servingCount: serving.length,
       nowServing: serving.map((t) => t.tokenNumber),
+      // Hypothetical (see getQueueStatus): hide when !isOpen.
       estimatedWaitForNewJoiner: estimateWaitingTime(
         waitingCount + serving.length,
         effectives[serviceIndex].minutes

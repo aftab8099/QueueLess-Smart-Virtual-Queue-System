@@ -15,6 +15,21 @@ async function getSettings() {
   return settings;
 }
 
+/**
+ * Joining flags without upserting the singleton (read paths such as
+ * queue status / service summaries must not write). Missing document
+ * means the schema defaults: joining on, maintenance off.
+ */
+async function getJoiningState() {
+  const settings = await SystemSettings.findOne({ key: "system" }).select(
+    "queueJoiningEnabled maintenanceMode"
+  );
+  return {
+    queueJoiningEnabled: settings ? settings.queueJoiningEnabled : true,
+    maintenanceMode: settings ? settings.maintenanceMode : false,
+  };
+}
+
 async function getPublicSettings() {
   const settings = await getSettings();
   return settings.toPublicJSON();
@@ -71,6 +86,7 @@ async function assertJoiningAllowed() {
 
 module.exports = {
   getSettings,
+  getJoiningState,
   getPublicSettings,
   updateSettings,
   assertJoiningAllowed,

@@ -99,10 +99,15 @@ async function getAdminStats() {
   const staffById = new Map(staffDocs.map((u) => [u._id.toString(), u]));
   const currentTokenIds = counters.map((c) => c.currentToken).filter(Boolean);
   const currentTokens = currentTokenIds.length
-    ? await Token.find({ _id: { $in: currentTokenIds } }).select("tokenNumber")
+    ? await Token.find({ _id: { $in: currentTokenIds } }).select(
+        "tokenNumber status"
+      )
     : [];
+  // Only genuinely serving tokens count as a counter's current token.
   const tokenNumberById = new Map(
-    currentTokens.map((t) => [t._id.toString(), t.tokenNumber])
+    currentTokens
+      .filter((t) => t.status === "serving")
+      .map((t) => [t._id.toString(), t.tokenNumber])
   );
 
   const joinedMap = new Map(joinedByHour.map((r) => [r._id, r.count]));
@@ -154,7 +159,8 @@ async function getAdminStats() {
         activeCounters: summary.activeCounters || 0,
         totalCounters: summary.totalCounters || 0,
         nowServing: summary.nowServing || [],
-        estimatedWaitForNewJoiner: summary.estimatedWaitForNewJoiner || 0,
+        // Preserve null (closed queue) instead of masking it as 0.
+        estimatedWaitForNewJoiner: summary.estimatedWaitForNewJoiner ?? null,
       };
     }),
     counters: counters.map((counter) => {

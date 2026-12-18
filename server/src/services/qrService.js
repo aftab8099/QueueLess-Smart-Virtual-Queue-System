@@ -172,12 +172,21 @@ async function verifyQr(actor, body) {
   const [service, customer, counter] = await Promise.all([
     Service.findById(token.service).select("name serviceCode averageServiceTime"),
     User.findById(token.user).select("fullName"),
-    token.counter ? Counter.findById(token.counter) : Promise.resolve(staffCounter),
+    // Counter shown only when the token is actually being served at
+    // it — never the verifying staff member's counter for a waiting
+    // token (that would read as an assignment that does not exist).
+    token.status === "serving" && token.counter
+      ? Counter.findById(token.counter)
+      : Promise.resolve(null),
   ]);
   const numbers =
-    token.status === "waiting" && service
+    token.status === "waiting"
       ? await liveQueueNumbers(token, service)
-      : { position: token.status === "serving" ? 0 : null, peopleAhead: 0 };
+      : {
+          position: token.status === "serving" ? 0 : null,
+          peopleAhead: token.status === "serving" ? 0 : null,
+          estimatedWaitingTime: token.status === "serving" ? 0 : null,
+        };
 
   return {
     valid: true,
@@ -198,6 +207,7 @@ async function verifyQr(actor, body) {
       customerName: customer ? customer.fullName : null,
       position: numbers.position,
       peopleAhead: numbers.peopleAhead,
+      estimatedWaitingTime: numbers.estimatedWaitingTime ?? null,
       joinedAt: token.joinedAt,
       calledAt: token.calledAt,
     },

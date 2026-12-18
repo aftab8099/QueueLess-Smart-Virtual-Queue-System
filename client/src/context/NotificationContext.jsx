@@ -37,6 +37,9 @@ export function NotificationProvider({ children }) {
   const { toastInfo } = useToast();
   const [unreadCount, setUnreadCount] = useState(0);
   const [latest, setLatest] = useState([]);
+  // Ids already applied from notification:new, so a duplicate socket
+  // delivery cannot double-count the badge or re-toast. Bounded.
+  const seenIdsRef = useRef(new Set());
   const toastRef = useRef(toastInfo);
   toastRef.current = toastInfo;
 
@@ -48,7 +51,14 @@ export function NotificationProvider({ children }) {
         fetchNotifications({ page: 1, limit: 8 }),
       ]);
       setUnreadCount(count);
-      setLatest(data.notifications || []);
+      const seen = new Set();
+      const deduped = (data.notifications || []).filter((n) => {
+        if (!n || seen.has(n.id)) return false;
+        seen.add(n.id);
+        return true;
+      });
+      deduped.forEach((n) => seenIdsRef.current.add(n.id));
+      setLatest(deduped);
     } catch {
       // Bell is non-critical; keep last known state.
     }
@@ -58,6 +68,7 @@ export function NotificationProvider({ children }) {
     if (!user) {
       setUnreadCount(0);
       setLatest([]);
+      seenIdsRef.current = new Set();
       return;
     }
     refresh();
@@ -67,6 +78,20 @@ export function NotificationProvider({ children }) {
     if (!socket || !user) return undefined;
     const onNotification = (payload) => {
       if (!payload || !payload.notification) return;
+      const { id } = payload.notification;
+      if (id && seenIdsRef.current.has(id)) {
+        // Duplicate delivery: only trust an explicit server count.
+        if (typeof payload.unreadCount === "number") {
+          setUnreadCount(payload.unreadCount);
+        }
+        return;
+      }
+      if (id) {
+        seenIdsRef.current.add(id);
+        if (seenIdsRef.current.size > 200) {
+          seenIdsRef.current = new Set([...seenIdsRef.current].slice(-100));
+        }
+      }
       if (typeof payload.unreadCount === "number") {
         setUnreadCount(payload.unreadCount);
       } else {
@@ -87,7 +112,11 @@ export function NotificationProvider({ children }) {
 
   const markRead = useCallback(async (id) => {
     const data = await markNotificationRead(id);
-    setUnreadCount(data.unreadCount);
+    if (data && typeof data.unreadCount === "number") {
+      setUnreadCount(data.unreadCount);
+    } else {
+      setUnreadCount((count) => Math.max(0, count - 1));
+    }
     setLatest((current) =>
       current.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
@@ -96,14 +125,18 @@ export function NotificationProvider({ children }) {
 
   const markAllRead = useCallback(async () => {
     const data = await markAllNotificationsRead();
-    setUnreadCount(data.unreadCount);
+    setUnreadCount(
+      data && typeof data.unreadCount === "number" ? data.unreadCount : 0
+    );
     setLatest((current) => current.map((n) => ({ ...n, isRead: true })));
     return data;
   }, []);
 
   const remove = useCallback(async (id) => {
     const data = await deleteNotificationApi(id);
-    setUnreadCount(data.unreadCount);
+    if (data && typeof data.unreadCount === "number") {
+      setUnreadCount(data.unreadCount);
+    }
     setLatest((current) => current.filter((n) => n.id !== id));
     return data;
   }, []);
